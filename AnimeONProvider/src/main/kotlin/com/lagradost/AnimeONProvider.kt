@@ -196,8 +196,12 @@ class AnimeONProvider : MainAPI() {
         }
     }
 
-    private fun fetchPosterBytes(originalUrl: String, extraCookie: String? = null): ByteArray {
-        if (originalUrl.isBlank() || originalUrl.contains("mooncdn.")) return ByteArray(0)
+    private fun fetchPosterBytes(
+        originalUrl: String,
+        extraCookie: String? = null,
+        refererBase: String? = null
+    ): ByteArray {
+        if (originalUrl.isBlank() || originalUrl.contains("mooncdn.space")) return ByteArray(0)
 
         return try {
             val requestBuilder = okhttp3.Request.Builder()
@@ -211,8 +215,8 @@ class AnimeONProvider : MainAPI() {
                 .get()
 
             when {
-                originalUrl.contains("moonanime") -> {
-                    val base = MoonUtils.baseFromUrl(originalUrl)
+                originalUrl.contains("moonanime") || originalUrl.contains("mooncdn") -> {
+                    val base = refererBase ?: MoonUtils.baseFromUrl(originalUrl)
                     requestBuilder.header("Referer", "$base/")
                     requestBuilder.header("Origin", base)
 
@@ -611,7 +615,8 @@ class AnimeONProvider : MainAPI() {
             else -> null
         } ?: return null
 
-        val bytes = fetchPosterBytes(rawPosterUrl)
+        val posterBase = if (videoUrl.contains("moonanime")) MoonUtils.baseFromUrl(videoUrl) else null
+        val bytes = fetchPosterBytes(rawPosterUrl, null, posterBase)
         if (!ProviderUtils.isImageBytes(bytes)) return null
 
         return bytes
@@ -645,7 +650,7 @@ class AnimeONProvider : MainAPI() {
 
         val apiPosters = sources.mapNotNull { s ->
             s.apiPoster?.takeIf {
-                it.isNotEmpty() && !it.contains("mooncdn.") && !it.contains("media.fenixplay.xyz")
+                it.isNotEmpty() && !it.contains("mooncdn.space") && !it.contains("media.fenixplay.xyz")
             }
         }.distinct()
 
@@ -908,6 +913,10 @@ class AnimeONProvider : MainAPI() {
     private fun fenixStreamName(baseName: String, codecs: String?): String {
         val label = ProviderUtils.codecLabel(codecs)
         return if (label != null) "$baseName · $label" else baseName
+    }
+
+    private fun moonSourceName(sourceName: String, url: String): String {
+        return if (ProviderUtils.isVp9Webm(url)) "$sourceName · VP9" else sourceName
     }
 
     private suspend fun resolveMoonContent(contentUrl: String): String? {
@@ -1469,12 +1478,14 @@ class AnimeONProvider : MainAPI() {
         }
 
         if (videoUrl.contains("moonanime")) {
+            val moonBase = MoonUtils.baseFromUrl(videoUrl)
+
             if (videoUrl.contains("m3u8")) {
                 emitM3u8(
                     videoUrl,
                     sourceName,
-                    "${MoonUtils.baseFromUrl(videoUrl)}/",
-                    MoonUtils.videoHeaders(videoUrl, userAgent),
+                    "$moonBase/",
+                    MoonUtils.videoHeaders(videoUrl, userAgent, moonBase),
                     callback
                 )
                 return true
@@ -1483,7 +1494,7 @@ class AnimeONProvider : MainAPI() {
             val (rawFile, subUrl) = getMoonFile(videoUrl)
             if (rawFile.isNotEmpty()) {
                 invokeSubtitles(subUrl, subtitleCallback)
-                processMoonRawFile(rawFile, sourceName, isMovie, callback)
+                processMoonRawFile(rawFile, sourceName, isMovie, moonBase, callback)
                 return true
             }
         }
@@ -1704,14 +1715,11 @@ class AnimeONProvider : MainAPI() {
         }
     }
 
-    private fun moonSourceName(sourceName: String, url: String): String {
-        return if (ProviderUtils.isVp9Webm(url)) "$sourceName · VP9" else sourceName
-    }
-
     private suspend fun processMoonRawFile(
         rawFile: String,
         sourceName: String,
         isMovie: Boolean,
+        moonBase: String,
         callback: (ExtractorLink) -> Unit
     ) {
         if (rawFile.startsWith("[")) {
@@ -1721,11 +1729,11 @@ class AnimeONProvider : MainAPI() {
                 val qualityInt = match.groupValues[1].replace("p", "").toIntOrNull()
                     ?: com.lagradost.cloudstream3.utils.Qualities.Unknown.value
                 val qUrl = match.groupValues[2]
-                val headers = MoonUtils.videoHeaders(qUrl, userAgent)
+                val headers = MoonUtils.videoHeaders(qUrl, userAgent, moonBase)
 
                 when {
                     qUrl.contains(".m3u8") -> {
-                        emitM3u8(qUrl, sourceName, "${MoonUtils.baseFromUrl(qUrl)}/", headers, callback)
+                        emitM3u8(qUrl, sourceName, "$moonBase/", headers, callback)
                     }
                     qUrl.contains("moonanime") -> {
                         val finalUrl = resolveMoonContent(qUrl)
@@ -1737,7 +1745,7 @@ class AnimeONProvider : MainAPI() {
                                         source = name,
                                         name = displayName,
                                         url = finalUrl,
-                                        referer = "${MoonUtils.baseFromUrl(qUrl)}/",
+                                        referer = "$moonBase/",
                                         quality = qualityInt,
                                         type = com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO,
                                         headers = headers
@@ -1755,7 +1763,7 @@ class AnimeONProvider : MainAPI() {
                                     source = name,
                                     name = displayName,
                                     url = qUrl,
-                                    referer = "${MoonUtils.baseFromUrl(qUrl)}/",
+                                    referer = "$moonBase/",
                                     quality = qualityInt,
                                     type = com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO,
                                     headers = headers
@@ -1769,11 +1777,10 @@ class AnimeONProvider : MainAPI() {
             return
         }
 
-        val headers = MoonUtils.videoHeaders(rawFile, userAgent)
-        val referer = "${MoonUtils.baseFromUrl(rawFile)}/"
+        val headers = MoonUtils.videoHeaders(rawFile, userAgent, moonBase)
 
         if (rawFile.contains(".m3u8")) {
-            emitM3u8(rawFile, sourceName, referer, headers, callback)
+            emitM3u8(rawFile, sourceName, "$moonBase/", headers, callback)
             return
         }
 
@@ -1791,7 +1798,7 @@ class AnimeONProvider : MainAPI() {
                     source = name,
                     name = displayName,
                     url = finalUrl,
-                    referer = referer,
+                    referer = "$moonBase/",
                     quality = com.lagradost.cloudstream3.utils.Qualities.Unknown.value,
                     type = com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO,
                     headers = headers
@@ -1867,7 +1874,11 @@ class AnimeONProvider : MainAPI() {
                         return Pair(resolved, subtitleUrl)
                     }
                 }
+
+                MoonUtils.plainVideo(decodedJs)?.let { return Pair(it, subtitleUrl) }
             }
+
+            MoonUtils.plainVideo(html)?.let { return Pair(it, null) }
         }
 
         val hash = MoonUtils.iframeHash(cleanUrl)
