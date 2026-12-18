@@ -16,7 +16,8 @@ object MoonUtils {
     private val subtitleEncRegex = Regex("""(?:subtitle|rawSubtitle)\s*[:=]\s*\w+\s*\(\s*["']([A-Za-z0-9+/=]+)["']\s*\)""")
     private val subtitleEntryRegex = Regex("""\[([^\]]+)\](https?://[^\[,]+)""")
     private val staticAssetRegex = Regex("""\.(jpg|jpeg|png|webp|avif|vtt|srt|txt)(\?|$)""", RegexOption.IGNORE_CASE)
-    private val contentUrlRegex = Regex("""(https?://s\.moonanime\.(?:net|art)/content/[^\s"'`]+)""")
+    private val contentUrlRegex = Regex("""(https?://s\d*\.moonanime\.(?:net|art)/content/[^\s"'`]+)""")
+    private val plainVideoRegex = Regex("""https?://[^\s"'`<>,]+(?:\.m3u8|\.mp4|\.webm)[^\s"'`<>,]*""")
     private val imageTailRegex = Regex("""\.(jpg|jpeg|png)$""")
     private val hashRegex = Regex("""/iframe/([a-zA-Z0-9]+)/?""")
 
@@ -41,8 +42,8 @@ object MoonUtils {
         }
     }
 
-    fun videoHeaders(url: String, userAgent: String): Map<String, String> {
-        val base = baseFromUrl(url)
+    fun videoHeaders(url: String, userAgent: String, refererBase: String? = null): Map<String, String> {
+        val base = refererBase ?: baseFromUrl(url)
         return mapOf(
             "User-Agent" to userAgent,
             "Accept" to "*/*",
@@ -114,24 +115,35 @@ object MoonUtils {
     }
 
     fun playerJs(html: String): String {
+        var best = ""
+
         for (m in atobRegex.findAll(html)) {
             val d = outerDecode(m.groupValues[1])
-            if (d.contains("_0xd") || d.contains("file")) {
-                return d
-            }
+            if (d.isEmpty()) continue
+
+            val looksLikePlayer = d.contains("_0xd") || d.contains("file") ||
+                d.contains("m3u8") || d.contains("manifest") || d.contains("hls") ||
+                d.contains("mooncdn") || d.contains("content/")
+
+            if (looksLikePlayer && d.length > best.length) best = d
         }
-        return ""
+
+        return best
     }
 
     fun xorKey(js: String): String? {
         return keyRegex.find(js)?.groupValues?.get(1)
     }
 
+    fun plainVideo(text: String): String? {
+        return plainVideoRegex.find(text)?.value
+    }
+
     fun posterUrl(html: String): String? {
         if (html.isEmpty()) return null
 
         fun isUsablePoster(url: String?): Boolean {
-            return !url.isNullOrEmpty() && url.startsWith("http") && !url.contains("mooncdn.")
+            return !url.isNullOrEmpty() && url.startsWith("http") && !url.contains("mooncdn.space")
         }
 
         for (match in atobRegex.findAll(html)) {
@@ -220,13 +232,14 @@ object MoonUtils {
             }
         }
 
-        if (candidates.isEmpty()) return null
+        if (candidates.isNotEmpty()) {
+            candidates.firstOrNull { it.contains(".m3u8") }?.let { return it }
+            candidates.firstOrNull { it.contains("avc", true) || it.contains("h264", true) }?.let { return it }
+            candidates.firstOrNull { !it.contains(".webm", true) && !it.contains("vp9", true) }?.let { return it }
+            return candidates.first()
+        }
 
-        candidates.firstOrNull { it.contains(".m3u8") }?.let { return it }
-        candidates.firstOrNull { it.contains("avc", true) || it.contains("h264", true) }?.let { return it }
-        candidates.firstOrNull { !it.contains(".webm", true) && !it.contains("vp9", true) }?.let { return it }
-
-        return candidates.first()
+        return plainVideo(js)
     }
 
     fun contentUrl(js: String): String? {
