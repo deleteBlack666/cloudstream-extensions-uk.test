@@ -258,6 +258,27 @@ class AnimeONProvider : MainAPI() {
         }
     }
 
+    private suspend fun fetchJsonOrNull(url: String): String? {
+        return try {
+            val response = app.get(
+                url,
+                headers = mapOf(
+                    "Referer" to mainUrl,
+                    "User-Agent" to userAgent
+                ),
+                timeout = 10
+            ).text
+
+            if (!response.trimStart().startsWith("{") && !response.trimStart().startsWith("[")) {
+                null
+            } else {
+                response
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+    
     private fun fetchJsonOrNullSync(url: String): String? {
         return try {
             val request = okhttp3.Request.Builder()
