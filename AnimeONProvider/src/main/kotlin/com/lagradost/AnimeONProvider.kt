@@ -655,7 +655,6 @@ class AnimeONProvider : MainAPI() {
             )
             .map { it.episodeId }.distinct()
 
-        // ЗМІНЕНО: mooncdn. -> mooncdn.space
         val apiPosters = sources.mapNotNull { s ->
             s.apiPoster?.takeIf {
                 it.isNotEmpty() && !it.contains("mooncdn.space") && !it.contains("media.fenixplay.xyz")
