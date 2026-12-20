@@ -197,7 +197,7 @@ class AnimeONProvider : MainAPI() {
     }
 
     private fun fetchPosterBytes(originalUrl: String, extraCookie: String? = null): ByteArray {
-        if (originalUrl.isBlank() || originalUrl.contains("mooncdn.space")) return ByteArray(0)
+        if (originalUrl.isBlank() || originalUrl.contains("mooncdn.")) return ByteArray(0)
 
         return try {
             val requestBuilder = okhttp3.Request.Builder()
@@ -653,7 +653,7 @@ class AnimeONProvider : MainAPI() {
 
         val apiPosters = sources.mapNotNull { s ->
             s.apiPoster?.takeIf {
-                it.isNotEmpty() && !it.contains("mooncdn.space") && !it.contains("media.fenixplay.xyz")
+                it.isNotEmpty() && !it.contains("mooncdn.") && !it.contains("media.fenixplay.xyz")
             }
         }.distinct()
 
@@ -1868,11 +1868,7 @@ class AnimeONProvider : MainAPI() {
                     }
                 }
 
-                val contentUrl = MoonUtils.plainVideo(decodedJs)?.let { return Pair(it, subtitleUrl) }
-            }
-
-            MoonUtils.plainVideo(html)?.let { return Pair(it, null) }
-        }
+                val contentUrl = MoonUtils.contentUrl(decodedJs)
                 if (contentUrl != null) {
                     val resolved = resolveMoonContent(contentUrl)
                     if (!resolved.isNullOrEmpty()) {
